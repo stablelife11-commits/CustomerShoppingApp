@@ -39,8 +39,15 @@ public class ProductAdapter extends RecyclerView.Adapter<ProductAdapter.ViewHold
     }
 
     public void setProducts(List<ProductResponse> products) {
-        this.products = products != null ? products : new ArrayList<>();
+        this.products = products != null ? new ArrayList<>(products) : new ArrayList<>();
         notifyDataSetChanged();
+    }
+
+    public void addProducts(List<ProductResponse> moreProducts) {
+        if (moreProducts == null || moreProducts.isEmpty()) return;
+        int startPos = this.products.size();
+        this.products.addAll(moreProducts);
+        notifyItemRangeInserted(startPos, moreProducts.size());
     }
 
     @NonNull

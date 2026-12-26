@@ -16,6 +16,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.NestedScrollView;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.viewpager2.widget.ViewPager2;
@@ -45,6 +46,7 @@ public class HomeFragment extends Fragment
         HomeBannerAdapter.OnBannerClickListener {
 
     private static final long BANNER_AUTO_SCROLL_MS = 4500L;
+    private static final int PAGE_SIZE = 20;
 
     private FragmentHomeBinding binding;
     private ProductViewModel productViewModel;
@@ -55,6 +57,15 @@ public class HomeFragment extends Fragment
     private CategoryAdapter categoryAdapter;
     private HomeBannerAdapter bannerAdapter;
     private ObjectAnimator shimmerAnimator;
+
+    // Pagination state
+    private int currentPage = 0;
+    private boolean isLoading = false;
+    private boolean isLastPage = false;
+    private int loadGeneration = 0;
+    private final List<ProductResponse> allProducts = new ArrayList<>();
+    private final Set<Long> loadedProductIds = new HashSet<>();
+    private final Set<String> categorySet = new HashSet<>();
 
     private final Handler bannerHandler = new Handler(Looper.getMainLooper());
     private int currentBannerCount = 0;
@@ -99,6 +110,7 @@ public class HomeFragment extends Fragment
 
         setupBannerCarousel();
         setupRecyclerViews();
+        setupInfiniteScroll();
         setupSearchAndActions();
         loadData();
 
@@ -235,6 +247,23 @@ public class HomeFragment extends Fragment
         binding.rvCategories.setAdapter(categoryAdapter);
     }
 
+    private void setupInfiniteScroll() {
+        binding.nestedScrollView.setOnScrollChangeListener(
+                (NestedScrollView.OnScrollChangeListener) (v, scrollX, scrollY, oldScrollX, oldScrollY) -> {
+                    if (scrollY > oldScrollY && !isLoading && !isLastPage) {
+                        View lastChild = v.getChildAt(v.getChildCount() - 1);
+                        if (lastChild != null) {
+                            int distanceToBottom = lastChild.getBottom() - (v.getHeight() + scrollY);
+                            if (distanceToBottom <= 300) {
+                                currentPage++;
+                                loadProductsPage(currentPage);
+                            }
+                        }
+                    }
+                }
+        );
+    }
+
     private void setupSearchAndActions() {
         binding.etSearch.setOnEditorActionListener((v, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -285,36 +314,83 @@ public class HomeFragment extends Fragment
 
     private void loadData() {
         loadBanners();
-        productViewModel.fetchProducts(0, 20).observe(getViewLifecycleOwner(), resource -> {
-            if (resource == null || binding == null) return;
 
-            binding.swipeRefresh.setRefreshing(false);
+        loadGeneration++;
+        currentPage = 0;
+        isLastPage = false;
+        isLoading = false;
+        allProducts.clear();
+        loadedProductIds.clear();
+        categorySet.clear();
+
+        loadProductsPage(0);
+        com.retail.customershoppingapp.utils.NotificationHelper.checkAndShowNotifications(requireContext(), false);
+    }
+
+    private void loadProductsPage(int page) {
+        isLoading = true;
+        final int requestGen = loadGeneration;
+
+        productViewModel.fetchProducts(page, PAGE_SIZE).observe(getViewLifecycleOwner(), resource -> {
+            if (resource == null || binding == null || requestGen != loadGeneration) return;
 
             if (resource.status == Resource.Status.LOADING) {
-                startShimmer();
-                binding.layoutError.setVisibility(View.GONE);
-            } else if (resource.status == Resource.Status.SUCCESS) {
-                stopShimmer();
-                binding.layoutError.setVisibility(View.GONE);
-
-                List<ProductResponse> products = resource.data != null ? resource.data : new ArrayList<>();
-                productAdapter.setProducts(products);
-
-                List<ProductResponse> dealsList = products.size() > 6 ? products.subList(0, 6) : products;
-                if (dealsList.isEmpty()) {
-                    binding.layoutDealsSection.setVisibility(View.GONE);
+                if (page == 0) {
+                    startShimmer();
+                    binding.pbLoadMore.setVisibility(View.GONE);
+                    binding.layoutError.setVisibility(View.GONE);
                 } else {
-                    binding.layoutDealsSection.setVisibility(View.VISIBLE);
-                    dealsAdapter.setProducts(dealsList);
+                    binding.pbLoadMore.setVisibility(View.VISIBLE);
+                }
+            } else if (resource.status == Resource.Status.SUCCESS) {
+                binding.swipeRefresh.setRefreshing(false);
+                binding.pbLoadMore.setVisibility(View.GONE);
+                isLoading = false;
+
+                if (page == 0) {
+                    stopShimmer();
+                    binding.layoutError.setVisibility(View.GONE);
                 }
 
-                Set<String> categorySet = new HashSet<>();
-                for (ProductResponse p : products) {
+                List<ProductResponse> fetched = resource.data != null ? resource.data : new ArrayList<>();
+                if (fetched.size() < PAGE_SIZE) {
+                    isLastPage = true;
+                }
+
+                // Filter out any duplicate items across pages
+                List<ProductResponse> uniqueNewItems = new ArrayList<>();
+                for (ProductResponse p : fetched) {
+                    Long id = p.getId();
+                    if (id == null || loadedProductIds.add(id)) {
+                        uniqueNewItems.add(p);
+                    }
+                }
+
+                if (page == 0) {
+                    allProducts.clear();
+                    allProducts.addAll(uniqueNewItems);
+                    productAdapter.setProducts(allProducts);
+
+                    List<ProductResponse> dealsList = allProducts.size() > 6
+                            ? new ArrayList<>(allProducts.subList(0, 6))
+                            : new ArrayList<>(allProducts);
+                    if (dealsList.isEmpty()) {
+                        binding.layoutDealsSection.setVisibility(View.GONE);
+                    } else {
+                        binding.layoutDealsSection.setVisibility(View.VISIBLE);
+                        dealsAdapter.setProducts(dealsList);
+                    }
+                } else if (!uniqueNewItems.isEmpty()) {
+                    allProducts.addAll(uniqueNewItems);
+                    productAdapter.addProducts(uniqueNewItems);
+                }
+
+                for (ProductResponse p : uniqueNewItems) {
                     if (p.getCategory() != null && !p.getCategory().isEmpty()) {
                         categorySet.add(p.getCategory());
                     }
                 }
-                if (categorySet.isEmpty()) {
+                if (categorySet.isEmpty() && page == 0) {
                     categorySet.add("Undergarments");
                     categorySet.add("Apparel");
                     categorySet.add("Menswear");
@@ -324,12 +400,22 @@ public class HomeFragment extends Fragment
                 categoryAdapter.setCategories(new ArrayList<>(categorySet));
 
             } else if (resource.status == Resource.Status.ERROR) {
-                stopShimmer();
-                binding.layoutError.setVisibility(View.VISIBLE);
-                binding.tvErrorMsg.setText(resource.message != null ? resource.message : "Failed to load products");
+                binding.swipeRefresh.setRefreshing(false);
+                binding.pbLoadMore.setVisibility(View.GONE);
+                isLoading = false;
+
+                if (page == 0) {
+                    stopShimmer();
+                    binding.layoutError.setVisibility(View.VISIBLE);
+                    binding.tvErrorMsg.setText(resource.message != null ? resource.message : "Failed to load products");
+                } else {
+                    currentPage = Math.max(0, currentPage - 1);
+                    Toast.makeText(requireContext(),
+                            resource.message != null ? resource.message : "Unable to load more products",
+                            Toast.LENGTH_SHORT).show();
+                }
             }
         });
-        com.retail.customershoppingapp.utils.NotificationHelper.checkAndShowNotifications(requireContext(), false);
     }
 
     private void openProductListWithSearch(String query) {
@@ -385,6 +471,7 @@ public class HomeFragment extends Fragment
         bannerHandler.removeCallbacks(bannerAutoScrollRunnable);
         if (binding != null) {
             binding.vpHomeBanners.unregisterOnPageChangeCallback(bannerPageCallback);
+            binding.nestedScrollView.setOnScrollChangeListener((NestedScrollView.OnScrollChangeListener) null);
         }
         stopShimmer();
         super.onDestroyView();
