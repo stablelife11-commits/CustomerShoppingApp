@@ -46,18 +46,37 @@ public class ProductDetailActivity extends AppCompatActivity implements VariantA
         productViewModel = new ViewModelProvider(this).get(ProductViewModel.class);
         binding.toolbar.setNavigationOnClickListener(v -> finish());
 
+        // 1. Check whether complete product data was passed
         if (getIntent().hasExtra("product_data")) {
             product = (ProductResponse) getIntent().getSerializableExtra("product_data");
         }
 
-        if (product == null) {
-            Toast.makeText(this, "Product details unavailable", Toast.LENGTH_SHORT).show();
-            finish();
-            return;
-        }
+// 2. Check whether product ID was passed separately
+        long deepLinkProductId = getIntent().getLongExtra("product_id", -1L);
 
-        setupUI();
-        refreshLatestProductFromServer(product.getId());
+// 3. Decide how to load product details
+        if (product != null) {
+
+            // Show product data immediately
+            setupUI();
+
+            // Fetch latest product data from backend
+            refreshLatestProductFromServer(product.getId());
+
+        } else if (deepLinkProductId > 0) {
+
+            // Product object unavailable, fetch using product ID
+            refreshLatestProductFromServer(deepLinkProductId);
+
+        } else {
+
+            // Neither product object nor valid product ID available
+            Toast.makeText(this,
+                    "Product details unavailable",
+                    Toast.LENGTH_SHORT).show();
+
+            finish();
+        }
     }
 
     private void refreshLatestProductFromServer(Long productId) {

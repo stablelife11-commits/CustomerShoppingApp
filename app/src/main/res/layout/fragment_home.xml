@@ -196,7 +196,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 3. Promotional Hero Banner Card -->
+            <!-- 3. Dynamic Swipeable Promotional Hero Banner Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/card_hero_banner"
                 android:layout_width="match_parent"
@@ -207,87 +207,25 @@
                 app:cardElevation="3dp"
                 app:strokeWidth="0dp">
 
-                <RelativeLayout
+                <FrameLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:background="@drawable/bg_header_gradient"
-                    android:padding="18dp">
+                    android:layout_height="match_parent">
 
-                    <TextView
-                        android:id="@+id/tv_banner_tag"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_badge_discount"
-                        android:paddingHorizontal="8dp"
-                        android:paddingVertical="2dp"
-                        android:text="WHOLESALE MEGA MELA"
-                        android:textColor="@color/white"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
+                    <androidx.viewpager2.widget.ViewPager2
+                        android:id="@+id/vp_home_banners"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent" />
 
-                    <TextView
-                        android:id="@+id/tv_banner_title"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_below="@id/tv_banner_tag"
-                        android:layout_marginTop="8dp"
-                        android:text="Festive Garment Lots"
-                        android:textColor="@color/white"
-                        android:textSize="22sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tv_banner_sub"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_below="@id/tv_banner_title"
-                        android:layout_marginTop="4dp"
-                        android:text="Up to 25% margin on bulk innerwear &amp; apparel packs"
-                        android:textColor="@color/primary_container"
-                        android:textSize="12sp" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btn_banner_explore"
-                        style="@style/Widget.FlowMart.Button.AccentCTA"
-                        android:layout_width="wrap_content"
-                        android:layout_height="38dp"
-                        android:layout_alignParentBottom="true"
-                        android:insetTop="0dp"
-                        android:insetBottom="0dp"
-                        android:text="Explore Lots →"
-                        android:textSize="12sp" />
-
-                    <!-- Carousel Indicator Dots -->
+                    <!-- Dynamic Carousel Indicator Dots -->
                     <LinearLayout
+                        android:id="@+id/layout_banner_dots"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_alignParentEnd="true"
-                        android:layout_alignParentBottom="true"
+                        android:layout_gravity="bottom|end"
+                        android:layout_margin="14dp"
                         android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <View
-                            android:id="@+id/dot_1"
-                            android:layout_width="16dp"
-                            android:layout_height="6dp"
-                            android:layout_marginEnd="4dp"
-                            android:background="@drawable/bg_search_pill"
-                            android:backgroundTint="@color/accent_cta" />
-
-                        <View
-                            android:id="@+id/dot_2"
-                            android:layout_width="6dp"
-                            android:layout_height="6dp"
-                            android:layout_marginEnd="4dp"
-                            android:background="@drawable/bg_circle_surface" />
-
-                        <View
-                            android:id="@+id/dot_3"
-                            android:layout_width="6dp"
-                            android:layout_height="6dp"
-                            android:background="@drawable/bg_circle_surface" />
-                    </LinearLayout>
-                </RelativeLayout>
+                        android:orientation="horizontal" />
+                </FrameLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- 4. Circular Categories Strip -->

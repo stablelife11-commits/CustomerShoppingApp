@@ -10,17 +10,23 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.widget.LinearLayout;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.viewpager2.widget.ViewPager2;
 
+import com.retail.customershoppingapp.R;
 import com.retail.customershoppingapp.databinding.FragmentHomeBinding;
+import com.retail.customershoppingapp.model.BannerResponse;
 import com.retail.customershoppingapp.model.product.ProductResponse;
 import com.retail.customershoppingapp.model.product.VariantResponse;
 import com.retail.customershoppingapp.network.Resource;
+import com.retail.customershoppingapp.repository.BannerRepository;
 import com.retail.customershoppingapp.session.SessionManager;
 import com.retail.customershoppingapp.ui.cart.CartViewModel;
 import com.retail.customershoppingapp.ui.product.ProductAdapter;
@@ -33,40 +39,41 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-public class HomeFragment extends Fragment implements ProductAdapter.OnProductClickListener, CategoryAdapter.OnCategoryClickListener {
+public class HomeFragment extends Fragment
+        implements ProductAdapter.OnProductClickListener,
+        CategoryAdapter.OnCategoryClickListener,
+        HomeBannerAdapter.OnBannerClickListener {
+
+    private static final long BANNER_AUTO_SCROLL_MS = 4500L;
 
     private FragmentHomeBinding binding;
     private ProductViewModel productViewModel;
     private CartViewModel cartViewModel;
+    private BannerRepository bannerRepository;
     private ProductAdapter productAdapter;
     private ProductAdapter dealsAdapter;
     private CategoryAdapter categoryAdapter;
+    private HomeBannerAdapter bannerAdapter;
     private ObjectAnimator shimmerAnimator;
 
     private final Handler bannerHandler = new Handler(Looper.getMainLooper());
-    private int currentBannerSlide = 0;
-    private final String[] bannerTags = {"WHOLESALE MEGA MELA", "DIRECT MILL DISPATCH", "GST INVOICE READY"};
-    private final String[] bannerTitles = {"Amul Comfy All Products ", "Dixcy Scott All products", "Ladies and Gents Garments"};
-    private final String[] bannerSubs = {
-            "Up to 25% margin on bulk innerwear & apparel packs",
-            "Order in set-wise packs directly from verified sellers",
-            "Negotiate custom rates with sellers before confirmation"
-    };
+    private int currentBannerCount = 0;
 
-    private final Runnable bannerRunnable = new Runnable() {
+    private final Runnable bannerAutoScrollRunnable = new Runnable() {
         @Override
         public void run() {
-            if (binding == null) return;
-            currentBannerSlide = (currentBannerSlide + 1) % bannerTitles.length;
-            binding.tvBannerTag.setText(bannerTags[currentBannerSlide]);
-            binding.tvBannerTitle.setText(bannerTitles[currentBannerSlide]);
-            binding.tvBannerSub.setText(bannerSubs[currentBannerSlide]);
+            if (binding == null || currentBannerCount <= 1) return;
+            int nextItem = (binding.vpHomeBanners.getCurrentItem() + 1) % currentBannerCount;
+            binding.vpHomeBanners.setCurrentItem(nextItem, true);
+            bannerHandler.postDelayed(this, BANNER_AUTO_SCROLL_MS);
+        }
+    };
 
-            binding.dot1.setAlpha(currentBannerSlide == 0 ? 1.0f : 0.4f);
-            binding.dot2.setAlpha(currentBannerSlide == 1 ? 1.0f : 0.4f);
-            binding.dot3.setAlpha(currentBannerSlide == 2 ? 1.0f : 0.4f);
-
-            bannerHandler.postDelayed(this, 4000);
+    private final ViewPager2.OnPageChangeCallback bannerPageCallback = new ViewPager2.OnPageChangeCallback() {
+        @Override
+        public void onPageSelected(int position) {
+            updateBannerDots(position);
+            restartBannerAutoScroll();
         }
     };
 
@@ -83,18 +90,138 @@ public class HomeFragment extends Fragment implements ProductAdapter.OnProductCl
 
         productViewModel = new ViewModelProvider(this).get(ProductViewModel.class);
         cartViewModel = new ViewModelProvider(requireActivity()).get(CartViewModel.class);
+        bannerRepository = new BannerRepository(requireContext());
 
         SessionManager sm = new SessionManager(requireContext());
         if (!sm.getUserName().isEmpty()) {
             binding.tvDeliveryLocation.setText("Deliver to: " + sm.getUserName() + " • Wholesale Account");
         }
 
+        setupBannerCarousel();
         setupRecyclerViews();
         setupSearchAndActions();
         loadData();
 
         binding.swipeRefresh.setOnRefreshListener(this::loadData);
         binding.btnRetry.setOnClickListener(v -> loadData());
+    }
+
+    private void setupBannerCarousel() {
+        bannerAdapter = new HomeBannerAdapter(this);
+        binding.vpHomeBanners.setAdapter(bannerAdapter);
+        binding.vpHomeBanners.registerOnPageChangeCallback(bannerPageCallback);
+        // Show default fallback immediately until live banners arrive
+        renderBanners(getFallbackBanners());
+    }
+
+    private List<BannerResponse> getFallbackBanners() {
+        List<BannerResponse> defaults = new ArrayList<>();
+        defaults.add(new BannerResponse("WHOLESALE MEGA MELA", "Amul Comfy All Products",
+                "Up to 25% margin on bulk innerwear & apparel packs", "Explore Lots →", "ALL_PRODUCTS"));
+        defaults.add(new BannerResponse("DIRECT MILL DISPATCH", "Dixcy Scott All Products",
+                "Order in set-wise packs directly from verified sellers", "Explore Lots →", "ALL_PRODUCTS"));
+        defaults.add(new BannerResponse("GST INVOICE READY", "Ladies and Gents Garments",
+                "Negotiate custom rates with sellers before confirmation", "Explore Lots →", "ALL_PRODUCTS"));
+        return defaults;
+    }
+
+    private void loadBanners() {
+        bannerRepository.getActiveHomeBanners().observe(getViewLifecycleOwner(), resource -> {
+            if (resource == null || binding == null) return;
+            if (resource.status == Resource.Status.SUCCESS && resource.data != null) {
+                if (resource.data.isEmpty()) {
+                    // Admin intentionally disabled all banners -> hide banner space cleanly
+                    binding.cardHeroBanner.setVisibility(View.GONE);
+                    currentBannerCount = 0;
+                    bannerHandler.removeCallbacks(bannerAutoScrollRunnable);
+                } else {
+                    binding.cardHeroBanner.setVisibility(View.VISIBLE);
+                    renderBanners(resource.data);
+                }
+            }
+            // On network ERROR, existing fallback banners stay visible gracefully
+        });
+    }
+
+    private void renderBanners(List<BannerResponse> banners) {
+        if (binding == null) return;
+        currentBannerCount = banners.size();
+        bannerAdapter.setBanners(banners);
+        buildBannerDots(currentBannerCount, 0);
+        binding.vpHomeBanners.setCurrentItem(0, false);
+        restartBannerAutoScroll();
+    }
+
+    private void buildBannerDots(int count, int activeIndex) {
+        if (binding == null) return;
+        binding.layoutBannerDots.removeAllViews();
+        if (count <= 1) return;
+
+        float density = getResources().getDisplayMetrics().density;
+        int dotHeight = (int) (6 * density);
+        int marginEnd = (int) (4 * density);
+
+        for (int i = 0; i < count; i++) {
+            View dot = new View(requireContext());
+            int dotWidth = (int) ((i == activeIndex ? 16 : 6) * density);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dotWidth, dotHeight);
+            lp.setMarginEnd(marginEnd);
+            dot.setLayoutParams(lp);
+            dot.setBackgroundResource(i == activeIndex ? R.drawable.bg_search_pill : R.drawable.bg_circle_surface);
+            if (i == activeIndex) {
+                dot.setBackgroundTintList(ContextCompat.getColorStateList(requireContext(), R.color.accent_cta));
+                dot.setAlpha(1.0f);
+            } else {
+                dot.setAlpha(0.55f);
+            }
+            binding.layoutBannerDots.addView(dot);
+        }
+    }
+
+    private void updateBannerDots(int activeIndex) {
+        buildBannerDots(currentBannerCount, activeIndex);
+    }
+
+    private void restartBannerAutoScroll() {
+        bannerHandler.removeCallbacks(bannerAutoScrollRunnable);
+        if (currentBannerCount > 1) {
+            bannerHandler.postDelayed(bannerAutoScrollRunnable, BANNER_AUTO_SCROLL_MS);
+        }
+    }
+
+    @Override
+    public void onBannerClick(BannerResponse banner) {
+        if (banner == null) return;
+        String actionType = banner.getActionType() != null ? banner.getActionType().trim().toUpperCase() : "ALL_PRODUCTS";
+        String value = banner.getActionValue() != null ? banner.getActionValue().trim() : "";
+
+        switch (actionType) {
+            case "NONE":
+                return;
+            case "CATEGORY":
+                if (!value.isEmpty()) {
+                    onCategoryClick(value);
+                } else {
+                    startActivity(new Intent(requireContext(), ProductListActivity.class));
+                }
+                break;
+            case "SEARCH":
+                openProductListWithSearch(value);
+                break;
+            case "PRODUCT":
+                try {
+                    long productId = Long.parseLong(value);
+                    Intent intent = new Intent(requireContext(), ProductDetailActivity.class);
+                    intent.putExtra("product_id", productId);
+                    startActivity(intent);
+                } catch (NumberFormatException ex) {
+                    startActivity(new Intent(requireContext(), ProductListActivity.class));
+                }
+                break;
+            default:
+                startActivity(new Intent(requireContext(), ProductListActivity.class));
+                break;
+        }
     }
 
     private void setupRecyclerViews() {
@@ -118,12 +245,9 @@ public class HomeFragment extends Fragment implements ProductAdapter.OnProductCl
             return false;
         });
 
-        View.OnClickListener openAllProducts = v -> {
-            Intent intent = new Intent(requireContext(), ProductListActivity.class);
-            startActivity(intent);
-        };
+        View.OnClickListener openAllProducts = v ->
+                startActivity(new Intent(requireContext(), ProductListActivity.class));
 
-        binding.btnBannerExplore.setOnClickListener(openAllProducts);
         binding.tvViewAllDeals.setOnClickListener(openAllProducts);
         binding.tvViewAllProducts.setOnClickListener(openAllProducts);
         binding.tvViewAllCategories.setOnClickListener(openAllProducts);
@@ -160,6 +284,7 @@ public class HomeFragment extends Fragment implements ProductAdapter.OnProductCl
     }
 
     private void loadData() {
+        loadBanners();
         productViewModel.fetchProducts(0, 20).observe(getViewLifecycleOwner(), resource -> {
             if (resource == null || binding == null) return;
 
@@ -175,7 +300,6 @@ public class HomeFragment extends Fragment implements ProductAdapter.OnProductCl
                 List<ProductResponse> products = resource.data != null ? resource.data : new ArrayList<>();
                 productAdapter.setProducts(products);
 
-                // Populate Deals of the Day rail with top 6 items
                 List<ProductResponse> dealsList = products.size() > 6 ? products.subList(0, 6) : products;
                 if (dealsList.isEmpty()) {
                     binding.layoutDealsSection.setVisibility(View.GONE);
@@ -247,18 +371,21 @@ public class HomeFragment extends Fragment implements ProductAdapter.OnProductCl
     @Override
     public void onResume() {
         super.onResume();
-        bannerHandler.postDelayed(bannerRunnable, 4000);
+        restartBannerAutoScroll();
     }
 
     @Override
     public void onPause() {
         super.onPause();
-        bannerHandler.removeCallbacks(bannerRunnable);
+        bannerHandler.removeCallbacks(bannerAutoScrollRunnable);
     }
 
     @Override
     public void onDestroyView() {
-        bannerHandler.removeCallbacks(bannerRunnable);
+        bannerHandler.removeCallbacks(bannerAutoScrollRunnable);
+        if (binding != null) {
+            binding.vpHomeBanners.unregisterOnPageChangeCallback(bannerPageCallback);
+        }
         stopShimmer();
         super.onDestroyView();
         binding = null;

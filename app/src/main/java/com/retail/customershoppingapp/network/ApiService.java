@@ -1,6 +1,7 @@
 package com.retail.customershoppingapp.network;
 
 import com.retail.customershoppingapp.model.AppUpdateResponse;
+import com.retail.customershoppingapp.model.BannerResponse;
 import com.retail.customershoppingapp.model.auth.AuthResponse;
 import com.retail.customershoppingapp.model.auth.LoginRequest;
 import com.retail.customershoppingapp.model.auth.RegisterRequest;
@@ -97,5 +98,9 @@ public interface ApiService {
     // 🟢 नया: FCM Token सर्वर पर सेव करने के लिए यह लाइन जोड़ें
     @POST("api/v1/notifications/fcm-token")
     Call<Void> updateFcmToken(@Body java.util.Map<String, String> body);
+
+    // Dynamic Admin-Controlled Home Banners
+    @GET("api/v1/banners/active")
+    Call<List<BannerResponse>> getActiveBanners(@Query("type") String type);
 }
 

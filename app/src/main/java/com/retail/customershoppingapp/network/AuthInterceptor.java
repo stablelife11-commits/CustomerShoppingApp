@@ -37,7 +37,9 @@ public class AuthInterceptor implements Interceptor {
         String path = original.url().encodedPath();
         Request.Builder builder = original.newBuilder();
 
-        boolean isPublicEndpoint = path.contains("/auth/") || path.contains("/app-update/");
+        boolean isPublicEndpoint = path.contains("/auth/")
+                || path.contains("/app-update/")
+                || path.contains("/banners/active");
 
         if (sessionManager != null && sessionManager.isLoggedIn() && !isPublicEndpoint) {
             String token = sessionManager.getAuthToken();
